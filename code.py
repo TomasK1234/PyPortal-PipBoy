@@ -18,16 +18,21 @@ from spriteGroup import spriteGroup
 from screen import screen
 from numLabel import numLabel
 
+# The whole code works asynchronously. If you don't know how that works, I'd recommend watching this video: https://www.youtube.com/watch?v=oAkLSJNr5zY
+# TLDR: await x makes the code jump to whatever other process is currently running, which allows the code to toggle between procedures to make it seem like everything's
+# running simultaneously.
+
+# ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+# VERY IMPORTANT: If at any point you think this code could be improved in any way, or that something could be added to it, please email tomas@kromholc.com, I would love to hear your thoughts.
+# ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------
+
 async def fetch_json(url):
     # yield so other tasks can run
     await asyncio.sleep(0)
 
-    # blocking HTTP request
+    # blocking HTTP request - animations will stop (If there's a way around this, email me please)
     response = pyportal.network.fetch(url)
-    if "adafruit" in url: # the adafruit api returns the time, so doesn't have to be formatted
-        data = response
-    else:
-        data = response.json()
+    data = response.json()
 
     # yield again after request
     await asyncio.sleep(0)
@@ -36,17 +41,26 @@ async def fetch_json(url):
 # Load Main Menu
 
 async def loadMenuImproved(font, pyportal):
-    global current_color
+    global current_color # Throughout the code I've used current_color to change the LED on the back of the board. This is only done for testing, so you DO NOT need this.
+                         # I only used it to determine which procedures were running and when, so that I could debug while trying to make the code asynchronous.
     current_color = (128, 0, 128)  # purple while loading
 
-    awaitValue = 0.1
+    awaitValue = 0.1 # You could hard-code the value e.g. await asyncio.sleep(0.1), I just made this variable at the top so I could easily test different values
 
     # -------------------------
     # Screens
     # -------------------------
-    mainMenu = screen(0, 0, "main")
+    mainMenu = screen(0, 0, "main") # Screens are just displayio Groups that have names so that I could easily access the right icons for each different menu.
     await asyncio.sleep(awaitValue)
-    timeMenu = timemenu(0, 0, "time", font)
+    timeMenu = timemenu(0, 0, "time", font) # timemenu and weathermenu are screens that have their own specific attributes. The difference is currently very minimal but I may add more
+                                            # to the classes as I continue to develop the project so I like having the distinction there.
+                                            # Just to clarify, the class structure is: Group
+                                            #                                            |
+                                            #                                          Screen
+                                            #                                          /   \
+                                            #                                   Timemenu    Weathermenu
+                                            
+                                                                                    
     await asyncio.sleep(awaitValue)
     weatherMenu = weathermenu(0, 0, "weather", font)
     await asyncio.sleep(awaitValue)
@@ -70,7 +84,8 @@ async def loadMenuImproved(font, pyportal):
     # Time fetch
     # -------------------------
 
-    pyportal.get_local_time()
+    pyportal.get_local_time() # You may notice things like 'pyportal' and 'font' are being pulled out of thin air - they're all declared at the start of the program (bottom of the file)
+                              # All the network fetches are made using the PyPortal object.
     t = time.localtime()
     timeMenu.text = "{:02}:{:02}:{:02}".format(t.tm_hour, t.tm_min, t.tm_sec)
 
@@ -81,7 +96,7 @@ async def loadMenuImproved(font, pyportal):
     # Weather fetch
     # -------------------------
     
-    # Query IP geolocation API
+    # Get current latitude and longitude
     gps = await fetch_with_retry("http://ip-api.com/json",retries=10,delay=2)
     lat, lon = gps["lat"], gps["lon"]
     # Get weather data
@@ -89,22 +104,26 @@ async def loadMenuImproved(font, pyportal):
     data = await fetch_with_retry(url, retries=10, delay=2)
 
     if data:
-        temp = data["main"]["temp"]
+        temp = data["main"]["temp"] # the data returned from the fetching function is in json format, so everything can be easily accessed through keys.
         icon = data["weather"][0]["icon"]
         description = data["weather"][0]["description"]
         name = data["name"]
 
-        description = description.split(" ")
-        description = " ".join(word[:1].upper() + word[1:].lower() for word in description if word)
+        description = description.split(" ") # Unfortunately, CircuitPython does not have the string.title() functionality that regular Python has. 
+        description = " ".join(word[:1].upper() + word[1:].lower() for word in description if word) # These two lines capitalise every starting letter in description.
+                                                                                                    # So "light rain" -> "Light Rain"
 
         # Display icon
-        weatherIcon = spriteGroup("weather icon",1,110,70,icon)
+        weatherIcon = spriteGroup("weather icon",1,110,70,icon) # the spriteGroup class is for images and icons displayed on the screen. It contains functionality which allows for animations
+                                                                # and updating icons (used for the weatherIcon, which isn't animated but is updated regularly)
 
         weatherMenu.append(weatherIcon)
 
         weatherMenu.top = name
         weatherMenu.bottom = f"{description}, {temp}°C"
-        top, bottom = center_and_scale_two_lines(weatherMenu.top, weatherMenu.bottom, font)
+        top, bottom = center_and_scale_two_lines(weatherMenu.top, weatherMenu.bottom, font) # The weather menu has the location at the top, and the description and temp below it.
+                                                                                            # These two Labels (PyPortal's text class) are called top and bottom.
+                                                                                            # This function scales and centers the two Labels.
         weatherMenu.append(top)
         weatherMenu.append(bottom)
 
@@ -133,7 +152,9 @@ def center_and_scale_two_lines(
     line_gap=6,
 ):
     for scale in range(max_scale, min_scale - 1, -1):
-        lbl_top = numLabel(font, text_top, scale, color, "top")
+        lbl_top = numLabel(font, text_top, scale, color, "top") # The top and bottom labels are actually objects of the numLabel class, which inherits from Label but has a 'name' attribute
+                                                                # This allows us to differentiate between the 'top' and 'bottom' labels in the weather menu, which is what this function is
+                                                                # used for.
         lbl_bottom = numLabel(font, text_bottom, scale, color, "bottom")
 
         top_w, top_h = lbl_top.bounding_box[2], lbl_top.bounding_box[3]
@@ -142,6 +163,8 @@ def center_and_scale_two_lines(
         top_h = top_h * scale
         bot_w = bot_w * scale
         bot_h = bot_h * scale
+
+        # The code looks confusing, but its essenstially trying to fit the text with a big font, if it doesn't fit, it tries a smaller one. Then again. Then again. Until it fits.
 
         # Both lines must fit horizontally
         if top_w <= screen_width and bot_w <= screen_width:
@@ -185,29 +208,25 @@ async def animateImproved(font):
         # Signal that animation task is active
         current_color = (255, 0, 0)  # red
 
-        # Only animate if the current screen is the animation one
-        if current.name == "time" or current.name == "weather":
-            for sprite in current:
-                # Yield control at the start of each iteration
-                #await asyncio.sleep(0)  
+        for sprite in current:
+            # Yield control
+            await asyncio.sleep(0.01)
+            # Update sprite if it is a sprite group
+            if isinstance(sprite, spriteGroup):
+                sprite.update()
 
-                # Update sprite if it is a sprite group
-                if isinstance(sprite, spriteGroup):
-                    sprite.update()
+            # Update labels for different screens
+            if current.name == "time":
+                if isinstance(sprite, Label):
+                    sprite.text = current.text
 
-                # Update labels for different screens
-                if current.name == "time":
-                    if isinstance(sprite, Label):
-                        sprite.text = current.text
-
-                # Yield again after each sprite update
-                #await asyncio.sleep(0)
+            await asyncio.sleep(0.01)
 
         # Yield to other tasks before the next frame
         await asyncio.sleep(0.01)
 
 
-def animateSync(font):
+def animateSync(font): # Since the PyPortal object can't connect to Wifi asynchronously, the startup animation is done synchronously.
     time.sleep(0.1)
     for sprite in current:
         if isinstance(sprite, spriteGroup):
@@ -225,9 +244,13 @@ async def touch_taskImproved(ts, screens):
         if touch and not touching:
             touching = True
 
+            # --------------------------------------------------------------------------------
+            # NOTE: screens[0] = Main Menu. screens[1] = Time Menu. screens[2] = Weather Menu.
+            # --------------------------------------------------------------------------------
+
             # Check which screen is active
-            if current == screens[0]:
-                for sprite in screens[0]:  # assuming screens[0] is iterable of Buttons
+            if current == screens[0]:   
+                for sprite in screens[0]:
                     if isinstance(sprite, Button) and sprite.contains(touch):
                         if sprite.label == "Time":
                             current = screens[1]
@@ -256,24 +279,9 @@ async def touch_taskImproved(ts, screens):
         await asyncio.sleep(0.01)  # yield to other tasks
 
 async def updateTimeImproved(screens):
-    global current, current_color, t1
+    global current, current_color
     while True:
         current_color = (0, 0, 255)  # signal time update
-        
-        #t2 = time.time()
-        #minutes_passed = int((t2 - t1) // 60)
-        
-        #if minutes_passed > 0:
-        #    t1 = t2  # update reference time
-        #    actualTime = screens[1].text.split(":")
-            
-            # increment minutes properly
-         #   new_minutes = int(actualTime[1]) + minutes_passed
-         #   new_hours = int(actualTime[0]) + new_minutes // 60
-         #   new_minutes = new_minutes % 60
-         #   new_hours = new_hours % 24
-            
-          #  screens[1].text = new_hours + ":" + new_minutes
 
         t = time.localtime()
         screens[1].text = "{:02}:{:02}:{:02}".format(t.tm_hour, t.tm_min, t.tm_sec)
@@ -286,15 +294,6 @@ async def led_updater(): # Used for testing
         pixel[0] = current_color
         await asyncio.sleep(0.01)
 
-loading = True
-
-async def loading_animation():
-    global loading
-    while loading:
-        for sprite in current:
-            if isinstance(sprite, spriteGroup):
-                sprite.update()
-        await asyncio.sleep(0.1)
 
 async def fetch_with_retry(url, retries=5, delay=2):
     for attempt in range(retries):
@@ -362,11 +361,10 @@ async def main():
     board.DISPLAY.root_group = loadingScreen
     current = loadingScreen
 
-    loading = True
-    asyncio.create_task(loading_animation())
+    tasks = {}
+    tasks["animate"] = asyncio.create_task(animateImproved(font))
 
-    screens = await loadMenuImproved(font, pyportal) #this may block sometimes
-    loading = False   
+    screens = await loadMenuImproved(font, pyportal) #this may block sometimes   
 
     t1 = time.time()
 
@@ -375,8 +373,6 @@ async def main():
     board.DISPLAY.root_group = screens[0]
     current = screens[0]
     
-    tasks = {}
-    tasks["animate"] = asyncio.create_task(animateImproved(font))
     tasks["touch"] = asyncio.create_task(touch_taskImproved(ts, screens))
     tasks["time"] = asyncio.create_task(updateTimeImproved(screens))   
     #tasks["led"] = asyncio.create_task(led_updater())
@@ -447,14 +443,8 @@ if __name__ == "__main__":
 
     pyportal = PyPortal(status_neopixel=None)
 
-    # Backlight WILL blink off briefly here
-    board.DISPLAY.brightness = 1.0
-
-    # Freeze display, connect WiFi
+    # Connect to Wifi
     pyportal.network.connect()
-
-    # Restore again just in case
-    board.DISPLAY.brightness = 1.0
 
 
     asyncio.run(main())
