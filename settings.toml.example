@@ -1,0 +1,6 @@
+CIRCUITPY_WIFI_SSID = "your wifi ssid" # Make sure you're keeping everything in speechmarks
+CIRCUITPY_WIFI_PASSWORD = "your wifi password"
+ADAFRUIT_AIO_USERNAME = "your aio username"
+ADAFRUIT_AIO_KEY = "your aio key"
+WEATHER_KEY = "your weather key" (from openweathermap.org)
+TIMEZONE="your timezone" (in the format Country/City)
